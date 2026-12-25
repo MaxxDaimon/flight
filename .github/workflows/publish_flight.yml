@@ -1,0 +1,52 @@
+# Builds the signed Windows installer from the private source and publishes it here. Runs only when started by hand.
+# Kept in the source repository as tools/mocap/app/publishing/publish_flight.yml; set_up_updates.mjs copies it here.
+name: Publish Flight
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency: publish
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      GH_TOKEN: ${{ github.token }}
+      RELEASES: https://github.com/${{ github.repository }}/releases
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ vars.SOURCE_REPOSITORY }}
+          ref: ${{ vars.SOURCE_BRANCH }}
+          ssh-key: ${{ secrets.SOURCE_READ_KEY }}
+          persist-credentials: false
+          sparse-checkout: tools/mocap
+      - name: Stop when this version is already published
+        working-directory: tools/mocap/app/ui
+        run: |
+          version="$(node -p 'require("./package.json").version')"
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+          if gh release view "v$version" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            echo "::error::Version $version is already published"; exit 1
+          fi
+      - name: Install build tools
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -yq nsis clang-19 clang-tools-19 lld-19 llvm-19
+          rustup target add x86_64-pc-windows-msvc
+          cargo install --locked cargo-xwin
+      - name: Build and sign
+        working-directory: tools/mocap/app/ui
+        env:
+          SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
+          MOCAP_UPDATE_PUBLIC_KEY: ${{ vars.UPDATE_PUBLIC_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PATH: ${{ runner.temp }}/update.key
+        run: |
+          export PATH="/usr/lib/llvm-19/bin:$PATH"
+          trap 'rm -f "$TAURI_SIGNING_PRIVATE_KEY_PATH"' EXIT
+          (umask 077; printf '%s' "$SIGNING_KEY" > "$TAURI_SIGNING_PRIVATE_KEY_PATH")
+          unset SIGNING_KEY
+          npm ci --no-audit --no-fund
+          node scripts/build_app_update.mjs "$RELEASES" "$RUNNER_TEMP/app_update"
+      - name: Publish
+        run: gh release create "v$VERSION" "$RUNNER_TEMP"/app_update/* --repo "$GITHUB_REPOSITORY" --title "Flight $VERSION" --notes ""
