@@ -1,5 +1,5 @@
 # Builds the signed Windows installer from the private source and publishes it here. Runs only when started by hand.
-# Kept in the source repository as tools/mocap/app/publishing/publish_flight.yml; set_up_updates.mjs copies it here.
+# Kept in the source repository (MaxxDaimon/flight-source) as app/publishing/publish_flight.yml; set_up_updates.mjs copies it here.
 name: Publish Flight
 on:
   workflow_dispatch:
@@ -20,9 +20,8 @@ jobs:
           ref: ${{ vars.SOURCE_BRANCH }}
           ssh-key: ${{ secrets.SOURCE_READ_KEY }}
           persist-credentials: false
-          sparse-checkout: tools/mocap
       - name: Stop when this version is already published
-        working-directory: tools/mocap/app/ui
+        working-directory: app/ui
         run: |
           version="$(node -p 'require("./package.json").version')"
           echo "VERSION=$version" >> "$GITHUB_ENV"
@@ -36,7 +35,7 @@ jobs:
           rustup target add x86_64-pc-windows-msvc
           cargo install --locked cargo-xwin
       - name: Build and sign
-        working-directory: tools/mocap/app/ui
+        working-directory: app/ui
         env:
           SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
           MOCAP_UPDATE_PUBLIC_KEY: ${{ vars.UPDATE_PUBLIC_KEY }}
